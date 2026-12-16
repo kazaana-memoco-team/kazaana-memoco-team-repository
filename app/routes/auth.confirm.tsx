@@ -1,5 +1,5 @@
 import {redirect} from 'react-router';
-import {useEffect, useState} from 'react';
+import {useEffect, useState, useSyncExternalStore} from 'react';
 import {useNavigate} from 'react-router';
 import {createSupabaseAdmin} from '~/lib/supabase';
 import {buildLoginHeaders} from '~/lib/auth-cookie';
@@ -40,25 +40,29 @@ export async function loader({request, context}: Route.LoaderArgs) {
   return {};
 }
 
+// location.hash は変わっても通知されない（このページでは読むのは最初の一度で足りる）ので、購読はしない
+const subscribeNothing = () => () => {};
+const getLocationHash = () => window.location.hash;
+// サーバーの描画とハイドレーションのあいだは、まだハッシュが分からない（null）
+const getServerLocationHash = () => null;
+
 export default function AuthConfirmPage() {
-  const [status, setStatus] = useState<'checking' | 'error'>('checking');
+  const hash = useSyncExternalStore(
+    subscribeNothing,
+    getLocationHash,
+    getServerLocationHash,
+  );
+  const [callbackFailed, setCallbackFailed] = useState(false);
   const navigate = useNavigate();
 
+  const params = hash === null ? null : new URLSearchParams(hash.slice(1));
+  const accessToken = params?.get('access_token') ?? null;
+  const refreshToken = params?.get('refresh_token') ?? null;
+  // ハッシュが読めたのにトークンがそろっていなければ、そのまま「無効」を出す
+  const tokensMissing = hash !== null && (!accessToken || !refreshToken);
+
   useEffect(() => {
-    const hash = window.location.hash.slice(1);
-    if (!hash) {
-      setStatus('error');
-      return;
-    }
-
-    const params = new URLSearchParams(hash);
-    const accessToken = params.get('access_token');
-    const refreshToken = params.get('refresh_token');
-
-    if (!accessToken || !refreshToken) {
-      setStatus('error');
-      return;
-    }
+    if (!accessToken || !refreshToken) return;
 
     fetch('/api/auth/callback', {
       method: 'POST',
@@ -69,11 +73,14 @@ export default function AuthConfirmPage() {
         if (res.ok) {
           navigate('/auth/set-password');
         } else {
-          setStatus('error');
+          setCallbackFailed(true);
         }
       })
-      .catch(() => setStatus('error'));
-  }, [navigate]);
+      .catch(() => setCallbackFailed(true));
+  }, [accessToken, refreshToken, navigate]);
+
+  const status: 'checking' | 'error' =
+    tokensMissing || callbackFailed ? 'error' : 'checking';
 
   if (status === 'error') {
     return (

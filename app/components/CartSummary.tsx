@@ -1,7 +1,7 @@
 import type {CartApiQueryFragment} from 'storefrontapi.generated';
 import type {CartLayout} from '~/components/CartMain';
 import {CartForm, Money, type OptimisticCart} from '@shopify/hydrogen';
-import {useEffect, useId, useRef, useState} from 'react';
+import {useEffect, useId, useRef} from 'react';
 import {Link, useFetcher, useRouteLoaderData} from 'react-router';
 import {applyDiscount} from '~/lib/pricing';
 import type {Address} from '~/lib/addresses';
@@ -231,7 +231,9 @@ function CartGiftCard({
   const removeButtonRefs = useRef<Map<string, HTMLButtonElement>>(new Map());
   const previousCardIdsRef = useRef<string[]>([]);
   const giftCardAddFetcher = useFetcher({key: 'gift-card-add'});
-  const [removedCardIndex, setRemovedCardIndex] = useState<number | null>(null);
+  // 外したギフトカードの位置。描画には使わないので state ではなく ref に持つ
+  // （effect の中で state を戻すと描画が余計に1回走る）
+  const removedCardIndexRef = useRef<number | null>(null);
 
   useEffect(() => {
     if (giftCardAddFetcher.data) {
@@ -243,6 +245,7 @@ function CartGiftCard({
 
   useEffect(() => {
     const currentCardIds = giftCardCodes?.map((card) => card.id) || [];
+    const removedCardIndex = removedCardIndexRef.current;
 
     if (removedCardIndex !== null && giftCardCodes) {
       const focusTargetIndex = Math.min(
@@ -260,16 +263,16 @@ function CartGiftCard({
         giftCardCodeInput.current.focus();
       }
 
-      setRemovedCardIndex(null);
+      removedCardIndexRef.current = null;
     }
 
     previousCardIdsRef.current = currentCardIds;
-  }, [giftCardCodes, removedCardIndex]);
+  }, [giftCardCodes]);
 
   const handleRemoveClick = (cardId: string) => {
     const index = previousCardIdsRef.current.indexOf(cardId);
     if (index !== -1) {
-      setRemovedCardIndex(index);
+      removedCardIndexRef.current = index;
     }
   };
 
