@@ -244,4 +244,15 @@ export default [
       'react-hooks/rules-of-hooks': 'off',
     },
   },
+  {
+    // eslint-plugin-react-hooks 7 の recommended に React Compiler 向けの規則が増えた。
+    // 既存のコードで見つかったものは別に直すことにして、いまは警告にとどめる（エラーにしない）。
+    // recommended より後に置かないと上書きされるので、配列の最後に置く。
+    files: ['**/*.{js,jsx,ts,tsx}'],
+    rules: {
+      'react-hooks/set-state-in-effect': 'warn',
+      'react-hooks/refs': 'warn',
+      'react-hooks/purity': 'warn',
+    },
+  },
 ];
