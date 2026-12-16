@@ -1,4 +1,4 @@
-import {useEffect, useState} from 'react';
+import {useState} from 'react';
 import {Image} from '@shopify/hydrogen';
 import type {ProductFragment} from 'storefrontapi.generated';
 
@@ -37,14 +37,18 @@ export function ProductGallery({
     : 0;
   const [active, setActive] = useState(initialIndex);
 
-  // バリアント変更で選択画像が変わったら追従
-  useEffect(() => {
-    if (selectedImage?.id) {
-      const idx = unique.findIndex((i) => i.id === selectedImage.id);
+  // バリアント変更で選択画像が変わったら追従。
+  // effect の中で setState すると描画が2回になるので、前回の選択画像の ID を持っておき、
+  // 描画中に変わったことに気づいたらその場で切り替える（React の「props の変化に合わせて state を調整する」書き方）
+  const selectedImageId = selectedImage?.id ?? null;
+  const [prevSelectedImageId, setPrevSelectedImageId] = useState(selectedImageId);
+  if (selectedImageId !== prevSelectedImageId) {
+    setPrevSelectedImageId(selectedImageId);
+    if (selectedImageId) {
+      const idx = unique.findIndex((i) => i.id === selectedImageId);
       if (idx >= 0) setActive(idx);
     }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [selectedImage?.id]);
+  }
 
   if (!unique.length) {
     return <div className="product-gallery product-gallery-empty" aria-hidden />;

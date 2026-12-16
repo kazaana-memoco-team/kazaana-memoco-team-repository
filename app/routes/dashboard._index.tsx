@@ -45,7 +45,10 @@ export async function loader({request, context}: Route.LoaderArgs) {
         .neq('status', 'deleted'),
     ]);
 
-  const benchmark = computeBenchmark(allUsers ?? []);
+  // 「直近」の境目はサーバーで一度だけ決める（描画の中で Date.now() を呼ぶと、
+  // サーバーの描画とブラウザのハイドレーションで値がずれる。全社平均とも同じ境目を使う）
+  const recentCutoff = Date.now() - RECENT_DAYS * 24 * 60 * 60 * 1000;
+  const benchmark = computeBenchmark(allUsers ?? [], recentCutoff);
 
   return {
     user,
@@ -53,6 +56,7 @@ export async function loader({request, context}: Route.LoaderArgs) {
     employees: employees ?? [],
     orders: orders ?? [],
     benchmark,
+    recentCutoff,
   };
 }
 
@@ -63,8 +67,8 @@ function computeBenchmark(
     status: string;
     last_login_at: string | null;
   }>,
+  cutoff: number,
 ) {
-  const cutoff = Date.now() - RECENT_DAYS * 24 * 60 * 60 * 1000;
   const byCompany = new Map<
     string,
     {total: number; active: number; recentActive: number}
@@ -262,7 +266,8 @@ function Benchmark({mine, avg}: {mine: number; avg: number}) {
 }
 
 export default function DashboardPage() {
-  const {company, employees, orders, benchmark} = useLoaderData<typeof loader>();
+  const {company, employees, orders, benchmark, recentCutoff} =
+    useLoaderData<typeof loader>();
   const inviteFetcher = useFetcher<ActionData>();
   const csvFetcher = useFetcher<ActionData>();
   const resendAllFetcher = useFetcher<ActionData>();
@@ -275,7 +280,6 @@ export default function DashboardPage() {
   // KPI（RW流: 登録率・直近アクセス率 ＋ JB独自: 合計節約額）
   const registrationRate =
     employees.length > 0 ? Math.round((active.length / employees.length) * 100) : 0;
-  const recentCutoff = Date.now() - RECENT_DAYS * 24 * 60 * 60 * 1000;
   const recentActive = active.filter(
     (e) => e.last_login_at && new Date(e.last_login_at).getTime() >= recentCutoff,
   );

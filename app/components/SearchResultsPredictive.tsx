@@ -1,6 +1,6 @@
 import {Link, useFetcher, type Fetcher} from 'react-router';
 import {Image, Money} from '@shopify/hydrogen';
-import React, {useRef, useEffect} from 'react';
+import React, {useState} from 'react';
 import {
   getEmptyPredictiveSearchResult,
   urlWithTrackingParams,
@@ -11,16 +11,15 @@ import {useAside} from './Aside';
 type PredictiveSearchItems = PredictiveSearchReturn['result']['items'];
 
 type UsePredictiveSearchReturn = {
-  term: React.MutableRefObject<string>;
+  term: string;
   total: number;
-  inputRef: React.MutableRefObject<HTMLInputElement | null>;
   items: PredictiveSearchItems;
   fetcher: Fetcher<PredictiveSearchReturn>;
 };
 
 type SearchResultsPredictiveArgs = Pick<
   UsePredictiveSearchReturn,
-  'term' | 'total' | 'inputRef' | 'items'
+  'term' | 'total' | 'items'
 > & {
   state: Fetcher['state'];
   closeSearch: () => void;
@@ -43,15 +42,22 @@ export function SearchResultsPredictive({
   children,
 }: SearchResultsPredictiveProps) {
   const aside = useAside();
-  const {term, inputRef, fetcher, total, items} = usePredictiveSearch();
+  const {term, fetcher, total, items} = usePredictiveSearch();
 
   /*
    * Utility that resets the search input
+   *
+   * 検索の入力欄は、押されたときにページの最初の input[type="search"]（検索の Aside の欄。
+   * PageLayout でページ本体より前に常に置かれている）を探して使う。以前は最初の描画のあとに
+   * 同じ探し方で ref に入れていたが、ref を読む関数を描画中に子へ渡すことになるのでやめた。
    */
   function resetInput() {
-    if (inputRef.current) {
-      inputRef.current.blur();
-      inputRef.current.value = '';
+    const input = document.querySelector<HTMLInputElement>(
+      'input[type="search"]',
+    );
+    if (input) {
+      input.blur();
+      input.value = '';
     }
   }
 
@@ -66,7 +72,6 @@ export function SearchResultsPredictive({
   return children({
     items,
     closeSearch,
-    inputRef,
     state: fetcher.state,
     term,
     total,
@@ -95,7 +100,7 @@ function SearchResultsPredictiveArticles({
           const articleUrl = urlWithTrackingParams({
             baseUrl: `/blogs/${article.blog.handle}/${article.handle}`,
             trackingParams: article.trackingParameters,
-            term: term.current ?? '',
+            term,
           });
 
           return (
@@ -136,7 +141,7 @@ function SearchResultsPredictiveCollections({
           const collectionUrl = urlWithTrackingParams({
             baseUrl: `/collections/${collection.handle}`,
             trackingParams: collection.trackingParameters,
-            term: term.current,
+            term,
           });
 
           return (
@@ -177,7 +182,7 @@ function SearchResultsPredictivePages({
           const pageUrl = urlWithTrackingParams({
             baseUrl: `/pages/${page.handle}`,
             trackingParams: page.trackingParameters,
-            term: term.current,
+            term,
           });
 
           return (
@@ -210,7 +215,7 @@ function SearchResultsPredictiveProducts({
           const productUrl = urlWithTrackingParams({
             baseUrl: `/products/${product.handle}`,
             trackingParams: product.trackingParameters,
-            term: term.current,
+            term,
           });
 
           const price = product?.selectedOrFirstAvailableVariant?.price;
@@ -258,47 +263,42 @@ function SearchResultsPredictiveQueries({
   );
 }
 
-function SearchResultsPredictiveEmpty({
-  term,
-}: {
-  term: React.MutableRefObject<string>;
-}) {
-  if (!term.current) {
+function SearchResultsPredictiveEmpty({term}: {term: string}) {
+  if (!term) {
     return null;
   }
 
   return (
     <p>
-      No results found for <q>{term.current}</q>
+      No results found for <q>{term}</q>
     </p>
   );
 }
 
 /**
- * Hook that returns the predictive search results and fetcher and input ref.
+ * Hook that returns the predictive search results, the fetcher and the search term.
  * @example
  * '''ts
- * const { items, total, inputRef, term, fetcher } = usePredictiveSearch();
+ * const { items, total, term, fetcher } = usePredictiveSearch();
  * '''
  **/
 function usePredictiveSearch(): UsePredictiveSearchReturn {
   const fetcher = useFetcher<PredictiveSearchReturn>({key: 'search'});
-  const term = useRef<string>('');
-  const inputRef = useRef<HTMLInputElement | null>(null);
-
-  if (fetcher?.state === 'loading') {
-    term.current = String(fetcher.formData?.get('q') || '');
+  // 最後に検索した語。読み込み中の検索語を覚えておき、読み込みが終わってもそのまま出す。
+  // 描画中に ref を書き換えると React の描画が純粋でなくなるので state に持ち、
+  // 読み込み中の語が変わったときだけ描画の中で更新する（props の変化に合わせて state を調整する書き方）
+  const [lastTerm, setLastTerm] = useState('');
+  const loadingTerm =
+    fetcher?.state === 'loading'
+      ? String(fetcher.formData?.get('q') || '')
+      : null;
+  if (loadingTerm !== null && loadingTerm !== lastTerm) {
+    setLastTerm(loadingTerm);
   }
-
-  // capture the search input element as a ref
-  useEffect(() => {
-    if (!inputRef.current) {
-      inputRef.current = document.querySelector('input[type="search"]');
-    }
-  }, []);
+  const term = loadingTerm ?? lastTerm;
 
   const {items, total} =
     fetcher?.data?.result ?? getEmptyPredictiveSearchResult();
 
-  return {items, total, inputRef, term, fetcher};
+  return {items, total, term, fetcher};
 }
